@@ -152,3 +152,34 @@ func TestInteractiveNodes(t *testing.T) {
 	require.Equal(t, "mixed", interactive.GetChildren()[0].Attrs["name"])
 	require.Len(t, interactiveNodes(), 1)
 }
+
+func TestInteractiveButtonWithOneHeaderImage(t *testing.T) {
+	var original bytes.Buffer
+	require.NoError(t, png.Encode(&original, image.NewRGBA(image.Rect(0, 0, 40, 20))))
+	req := domainSend.InteractiveRequest{
+		Body:        "Resumo das bases",
+		ImageBase64: base64.StdEncoding.EncodeToString(original.Bytes()),
+		Buttons: []domainSend.NativeFlowButton{{
+			Name:   "cta_url",
+			Params: json.RawMessage(`{"display_text":"Ver todas","url":"https://bases.clashlabs.app/search"}`),
+		}},
+	}
+	msg := buildInteractive(req)
+	uploads := 0
+	require.NoError(t, populateInteractiveImages(context.Background(), msg, req, func(_ context.Context, data []byte) (whatsmeow.UploadResponse, error) {
+		uploads++
+		require.NotEmpty(t, data)
+		return whatsmeow.UploadResponse{URL: "https://example.com/image", DirectPath: "/image"}, nil
+	}))
+	require.Equal(t, 1, uploads)
+	wire, err := proto.Marshal(msg)
+	require.NoError(t, err)
+	decoded := &waE2E.Message{}
+	require.NoError(t, proto.Unmarshal(wire, decoded))
+	interactive := decoded.GetViewOnceMessage().GetMessage().GetInteractiveMessage()
+	require.True(t, interactive.GetHeader().GetHasMediaAttachment())
+	require.Equal(t, "/image", interactive.GetHeader().GetImageMessage().GetDirectPath())
+	require.Nil(t, interactive.GetCarouselMessage())
+	require.Len(t, interactive.GetNativeFlowMessage().GetButtons(), 1)
+	require.Equal(t, "cta_url", interactive.GetNativeFlowMessage().GetButtons()[0].GetName())
+}

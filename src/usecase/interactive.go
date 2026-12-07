@@ -69,7 +69,7 @@ func interactiveNodes(buttonNames ...string) []waBinary.Node {
 	return nodes
 }
 
-// SendInteractive validates, uploads carousel images, and sends an immediate experimental message.
+// SendInteractive validates, uploads interactive images, and sends an immediate experimental message.
 func (service serviceSend) SendInteractive(ctx context.Context, req domainSend.InteractiveRequest) (response domainSend.GenericResponse, err error) {
 	if err = validations.ValidateInteractive(ctx, req); err != nil {
 		return response, err
@@ -91,17 +91,11 @@ func (service serviceSend) SendInteractive(ctx context.Context, req domainSend.I
 	}
 	nodes := interactiveNodes(name)
 	msg := buildInteractive(req)
-	for index, card := range req.Cards {
-		if card.ImageBase64 == "" {
-			continue
-		}
-		header := msg.GetViewOnceMessage().GetMessage().GetInteractiveMessage().GetCarouselMessage().Cards[index].Header
-		err = populateInteractiveCardImage(ctx, header, card.ImageBase64, func(ctx context.Context, data []byte) (whatsmeow.UploadResponse, error) {
-			return service.uploadMedia(ctx, client, whatsmeow.MediaImage, data, to)
-		})
-		if err != nil {
-			return response, err
-		}
+	err = populateInteractiveImages(ctx, msg, req, func(ctx context.Context, data []byte) (whatsmeow.UploadResponse, error) {
+		return service.uploadMedia(ctx, client, whatsmeow.MediaImage, data, to)
+	})
+	if err != nil {
+		return response, err
 	}
 	ts, err := service.wrapSendMessage(ctx, client, to, msg, req.Body, whatsmeow.SendRequestExtra{AdditionalNodes: &nodes})
 	if err != nil {
@@ -112,16 +106,36 @@ func (service serviceSend) SendInteractive(ctx context.Context, req domainSend.I
 	return response, nil
 }
 
-// populateInteractiveCardImage converts an image to JPEG and maps uploaded media into the card header.
+// populateInteractiveImages attaches a single image to the button message header,
+// or attaches images to individual carousel cards.
+func populateInteractiveImages(ctx context.Context, msg *waE2E.Message, req domainSend.InteractiveRequest, uploadImage func(context.Context, []byte) (whatsmeow.UploadResponse, error)) error {
+	if req.ImageBase64 != "" {
+		interactive := msg.GetViewOnceMessage().GetMessage().GetInteractiveMessage()
+		interactive.Header = &waE2E.InteractiveMessage_Header{}
+		return populateInteractiveCardImage(ctx, interactive.Header, req.ImageBase64, uploadImage)
+	}
+	for index, card := range req.Cards {
+		if card.ImageBase64 == "" {
+			continue
+		}
+		header := msg.GetViewOnceMessage().GetMessage().GetInteractiveMessage().GetCarouselMessage().Cards[index].Header
+		if err := populateInteractiveCardImage(ctx, header, card.ImageBase64, uploadImage); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// populateInteractiveCardImage converts an image to JPEG and maps uploaded media into the interactive header.
 // The upload callback keeps media preparation testable without a live WhatsApp connection.
 func populateInteractiveCardImage(ctx context.Context, header *waE2E.InteractiveMessage_Header, encoded string, uploadImage func(context.Context, []byte) (whatsmeow.UploadResponse, error)) error {
 	data, decodeBase64Err := base64.StdEncoding.DecodeString(encoded)
 	if decodeBase64Err != nil {
-		return pkgError.ValidationError("invalid base64 card image")
+		return pkgError.ValidationError("invalid base64 interactive image")
 	}
 	src, decodeErr := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
 	if decodeErr != nil {
-		return pkgError.ValidationError("invalid card image")
+		return pkgError.ValidationError("invalid interactive image")
 	}
 	var full, thumb bytes.Buffer
 	resized := imaging.Fit(src, 1280, 1280, imaging.Lanczos)

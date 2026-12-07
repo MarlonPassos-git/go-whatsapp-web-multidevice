@@ -84,8 +84,8 @@ func ValidateInteractive(ctx context.Context, req domainSend.InteractiveRequest)
 					}
 				}
 			case "send_location":
-				if len(buttons) != 1 || len(req.Cards) > 0 {
-					return invalid("send_location must be the only button in a non-carousel message")
+				if len(buttons) != 1 || len(req.Cards) > 0 || req.ImageBase64 != "" {
+					return invalid("send_location must be the only button in a message without media")
 				}
 				required = nil
 			default:
@@ -106,27 +106,20 @@ func ValidateInteractive(ctx context.Context, req domainSend.InteractiveRequest)
 		return nil
 	}
 	if len(req.Buttons) > 0 {
+		if err := validateInteractiveImage(req.ImageBase64, "header image"); err != nil {
+			return err
+		}
 		return check(req.Buttons)
+	}
+	if req.ImageBase64 != "" {
+		return invalid("image_base64 on the message requires top-level buttons")
 	}
 	if len(req.Cards) < 2 || len(req.Cards) > 10 {
 		return invalid("carousel needs 2–10 cards")
 	}
 	for _, c := range req.Cards {
-		if c.ImageBase64 != "" {
-			if len(c.ImageBase64) > 2800000 {
-				return invalid("card image exceeds 2 MB")
-			}
-			data, err := base64.StdEncoding.DecodeString(c.ImageBase64)
-			if err != nil {
-				return invalid("card image must be base64 JPEG or PNG")
-			}
-			if len(data) > 2000000 || int64(len(data)) > config.WhatsappSettingMaxImageSize {
-				return invalid("card image exceeds configured image limit or carousel 2 MB limit")
-			}
-			cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-			if err != nil || (format != "jpeg" && format != "png") || cfg.Width > 4096 || cfg.Height > 4096 {
-				return invalid("card image must be JPEG/PNG up to 4096 pixels per side")
-			}
+		if err := validateInteractiveImage(c.ImageBase64, "card image"); err != nil {
+			return err
 		}
 		if strings.TrimSpace(c.Body) == "" || len(c.Body) > 4096 || len(c.Title) > 256 || len(c.Footer) > 256 {
 			return invalid("invalid carousel card text lengths")
@@ -134,6 +127,27 @@ func ValidateInteractive(ctx context.Context, req domainSend.InteractiveRequest)
 		if err := check(c.Buttons); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validateInteractiveImage(encoded, field string) error {
+	if encoded == "" {
+		return nil
+	}
+	if len(encoded) > 2800000 {
+		return pkgError.ValidationError(field + " exceeds 2 MB")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return pkgError.ValidationError(field + " must be base64 JPEG or PNG")
+	}
+	if len(data) > 2000000 || int64(len(data)) > config.WhatsappSettingMaxImageSize {
+		return pkgError.ValidationError(field + " exceeds configured image limit or 2 MB limit")
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") || cfg.Width > 4096 || cfg.Height > 4096 {
+		return pkgError.ValidationError(field + " must be JPEG/PNG up to 4096 pixels per side")
 	}
 	return nil
 }

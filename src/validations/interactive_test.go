@@ -77,3 +77,30 @@ func TestInteractiveRequiredFieldsAndImageLimit(t *testing.T) {
 	config.WhatsappSettingMaxImageSize--
 	require.ErrorContains(t, ValidateInteractive(context.Background(), req), "configured image limit")
 }
+
+func TestValidateInteractiveHeaderImage(t *testing.T) {
+	var source bytes.Buffer
+	require.NoError(t, png.Encode(&source, image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	previous := config.WhatsappSettingMaxImageSize
+	config.WhatsappSettingMaxImageSize = int64(source.Len())
+	t.Cleanup(func() { config.WhatsappSettingMaxImageSize = previous })
+
+	encoded := base64.StdEncoding.EncodeToString(source.Bytes())
+	button := domainSend.NativeFlowButton{Name: "cta_url", Params: json.RawMessage(`{"display_text":"Ver todas","url":"https://example.com"}`)}
+	req := domainSend.InteractiveRequest{
+		Phone:       "1234567890@g.us",
+		Body:        "Resumo",
+		ImageBase64: encoded,
+		Buttons:     []domainSend.NativeFlowButton{button},
+	}
+	ctx := context.Background()
+	require.NoError(t, ValidateInteractive(ctx, req))
+	req.ImageBase64 = "!"
+	require.ErrorContains(t, ValidateInteractive(ctx, req), "header image must be base64")
+	req.ImageBase64 = encoded
+	req.Buttons = []domainSend.NativeFlowButton{{Name: "send_location", Params: json.RawMessage(`{}`)}}
+	require.ErrorContains(t, ValidateInteractive(ctx, req), "without media")
+	req.Buttons = nil
+	req.Cards = []domainSend.InteractiveCard{{Body: "One", Buttons: []domainSend.NativeFlowButton{button}}, {Body: "Two", Buttons: []domainSend.NativeFlowButton{button}}}
+	require.ErrorContains(t, ValidateInteractive(ctx, req), "requires top-level buttons")
+}
