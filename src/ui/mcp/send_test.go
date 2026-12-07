@@ -402,13 +402,15 @@ func TestHandleSendDispatch(t *testing.T) {
 		h := InitMcpSend(svc, &stubResolver{})
 		res, err := h.handleSend(deviceCtx(), callReq(map[string]any{
 			"type": "interactive", "phone": "628", "body": "Confirm?", "footer": "f",
-			"buttons": []any{map[string]any{"name": "quick_reply", "params": map[string]any{"display_text": "Yes", "id": "yes"}}},
+			"image_base64": "aGk=",
+			"buttons":      []any{map[string]any{"name": "quick_reply", "params": map[string]any{"display_text": "Yes", "id": "yes"}}},
 		}))
 		require.NoError(t, err)
 		require.False(t, res.IsError)
 		require.NotNil(t, svc.lastInteract)
 		assert.Equal(t, "628@s.whatsapp.net", svc.lastInteract.Phone)
 		assert.Equal(t, "Confirm?", svc.lastInteract.Body)
+		assert.Equal(t, "aGk=", svc.lastInteract.ImageBase64)
 		assert.Equal(t, "f", svc.lastInteract.Footer)
 		require.Len(t, svc.lastInteract.Buttons, 1)
 		assert.Equal(t, "quick_reply", svc.lastInteract.Buttons[0].Name)
