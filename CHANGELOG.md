@@ -12,7 +12,7 @@ GoWA version followed by a fork revision, for example `v9.12.0-fork.1`.
 
 - Send one header image with text and multiple URL buttons through
   `POST /send/interactive` or the `whatsapp_send` MCP tool. See the
-  [request example](docs/interactive-messages.md#header-image-with-url-buttons).
+  [request example](docs/interactive-messages.md#header-image-with-url-buttons). [#1](https://github.com/MarlonPassos-git/go-whatsapp-web-multidevice/pull/1)
 - Install the Linux amd64 container from GitHub Packages with
   `docker pull ghcr.io/marlonpassos-git/go-whatsapp-web-multidevice:v9.12.0-fork.1`.
 
