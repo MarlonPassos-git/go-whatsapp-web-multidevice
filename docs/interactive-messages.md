@@ -45,6 +45,28 @@ sharing always requires the recipient's action and consent.
 `phone` can also be a full user/group JID. Groups require membership and posting
 permission; rendering and actions must be verified separately for each client.
 
+### Header image with URL buttons
+
+Set `image_base64` alongside `body` and `buttons` to send one image, the
+message text, and multiple links in a single message. For example:
+
+```json
+{
+  "phone": "15551234567",
+  "body": "Choose a product",
+  "image_base64": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAAE0lEQVR4nGNQL55BEmIY1UALDQDz1JkBwXK78AAAAABJRU5ErkJggg==",
+  "buttons": [
+    {"name": "cta_url", "params": {"display_text": "Product A", "url": "https://example.com/products/a"}},
+    {"name": "cta_url", "params": {"display_text": "Product B", "url": "https://example.com/products/b"}}
+  ]
+}
+```
+
+Replace the sample PNG with your own JPEG or PNG encoded as standard base64,
+without a `data:` prefix. The same image limits apply to headers and cards.
+For a carousel, set images on individual cards. For a `send_location` button,
+omit the image.
+
 ## Image carousels
 
 Use 2–10 `cards` instead of top-level `buttons`:
@@ -61,8 +83,9 @@ Use 2–10 `cards` instead of top-level `buttons`:
 ```
 
 Replace image placeholders with real raw base64, without a data-URL prefix.
-JPEG/PNG only, up to 4096 pixels per side and 2,800,000 encoded characters per
-image. Images are resized, JPEG-encoded, thumbnailed, and uploaded to WhatsApp.
+Each JPEG or PNG can be up to 4096 pixels per side and 2,800,000 encoded
+characters. Decoded images must fit both the 2 MB limit and the configured
+image size limit. Images are resized, JPEG-encoded, thumbnailed, and uploaded to WhatsApp.
 Overall HTTP body limits also apply: use small images, especially for 10 cards.
 No remote image fetching or new dependencies are introduced.
 
