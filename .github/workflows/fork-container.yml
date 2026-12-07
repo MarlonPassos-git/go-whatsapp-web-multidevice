@@ -1,0 +1,41 @@
+name: Publish fork container
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    if: github.repository == 'MarlonPassos-git/go-whatsapp-web-multidevice' && contains(github.event.release.tag_name, '-fork.')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the release image
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-fork\.[1-9][0-9]*$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
+          docker build --file docker/golang.Dockerfile --tag "$image" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" .
+          actual=$(docker run --rm --network none "$image" version)
+          if [[ "v$actual" != "$TAG" ]]; then
+            echo "::error::The image reports v$actual but the release tag is $TAG."
+            exit 1
+          fi
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Push the versioned image to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
