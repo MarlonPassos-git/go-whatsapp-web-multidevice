@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -127,9 +128,13 @@ func TestBuildInteractive(t *testing.T) {
 	b := domainSend.NativeFlowButton{Name: "quick_reply", Params: json.RawMessage(`{"display_text":"Confirm","id":"confirm"}`)}
 	req := domainSend.InteractiveRequest{Body: "Choose", Buttons: []domainSend.NativeFlowButton{b}}
 	msg := buildInteractive(req)
+	require.NoError(t, populateInteractiveImages(context.Background(), msg, req, func(context.Context, []byte) (whatsmeow.UploadResponse, error) {
+		return whatsmeow.UploadResponse{}, errors.New("unexpected upload for buttons without an image")
+	}))
 	_, err := proto.Marshal(msg)
 	require.NoError(t, err)
 	i := msg.GetViewOnceMessage().GetMessage().GetInteractiveMessage()
+	require.Nil(t, i.GetHeader())
 	require.Equal(t, "Choose", i.GetBody().GetText())
 	require.Equal(t, "quick_reply", i.GetNativeFlowMessage().GetButtons()[0].GetName())
 	req.Buttons = nil
@@ -151,4 +156,77 @@ func TestInteractiveNodes(t *testing.T) {
 	require.Equal(t, "native_flow", interactive.Attrs["type"])
 	require.Equal(t, "mixed", interactive.GetChildren()[0].Attrs["name"])
 	require.Len(t, interactiveNodes(), 1)
+}
+
+func interactiveTestPNG(t *testing.T, width int) string {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, 20))))
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestInteractiveURLButtonsWithOneHeaderImage(t *testing.T) {
+	req := domainSend.InteractiveRequest{
+		Body:        "Choose a product",
+		ImageBase64: interactiveTestPNG(t, 40),
+		Buttons: []domainSend.NativeFlowButton{
+			{Name: "cta_url", Params: json.RawMessage(`{"display_text":"Product A","url":"https://example.com/a"}`)},
+			{Name: "cta_url", Params: json.RawMessage(`{"display_text":"Product B","url":"https://example.com/b"}`)},
+			{Name: "cta_url", Params: json.RawMessage(`{"display_text":"Product C","url":"https://example.com/c"}`)},
+			{Name: "cta_url", Params: json.RawMessage(`{"display_text":"Product D","url":"https://example.com/d"}`)},
+		},
+	}
+	msg := buildInteractive(req)
+	uploads := 0
+	require.NoError(t, populateInteractiveImages(context.Background(), msg, req, func(_ context.Context, data []byte) (whatsmeow.UploadResponse, error) {
+		uploads++
+		require.NotEmpty(t, data)
+		return whatsmeow.UploadResponse{URL: "https://example.com/image", DirectPath: "/image"}, nil
+	}))
+	require.Equal(t, 1, uploads)
+	wire, err := proto.Marshal(msg)
+	require.NoError(t, err)
+	decoded := &waE2E.Message{}
+	require.NoError(t, proto.Unmarshal(wire, decoded))
+	interactive := decoded.GetViewOnceMessage().GetMessage().GetInteractiveMessage()
+	require.Equal(t, req.Body, interactive.GetBody().GetText())
+	require.True(t, interactive.GetHeader().GetHasMediaAttachment())
+	require.Equal(t, "/image", interactive.GetHeader().GetImageMessage().GetDirectPath())
+	require.Nil(t, interactive.GetCarouselMessage())
+	buttons := interactive.GetNativeFlowMessage().GetButtons()
+	require.Len(t, buttons, len(req.Buttons))
+	for i, want := range req.Buttons {
+		require.Equal(t, want.Name, buttons[i].GetName())
+		require.JSONEq(t, string(want.Params), buttons[i].GetButtonParamsJSON())
+	}
+}
+
+func TestInteractiveCarouselImagesStayWithTheirCards(t *testing.T) {
+	buttons := []domainSend.NativeFlowButton{{Name: "quick_reply", Params: json.RawMessage(`{"display_text":"Choose","id":"choose"}`)}}
+	req := domainSend.InteractiveRequest{
+		Body: "Choose a product",
+		Cards: []domainSend.InteractiveCard{
+			{Body: "First", Buttons: buttons, ImageBase64: interactiveTestPNG(t, 40)},
+			{Body: "Middle", Buttons: buttons},
+			{Body: "Last", Buttons: buttons, ImageBase64: interactiveTestPNG(t, 80)},
+		},
+	}
+	msg := buildInteractive(req)
+	uploads := 0
+	err := populateInteractiveImages(context.Background(), msg, req, func(_ context.Context, data []byte) (whatsmeow.UploadResponse, error) {
+		uploads++
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return whatsmeow.UploadResponse{}, err
+		}
+		return whatsmeow.UploadResponse{DirectPath: fmt.Sprintf("/image-%d", cfg.Width)}, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, uploads)
+	cards := msg.GetViewOnceMessage().GetMessage().GetInteractiveMessage().GetCarouselMessage().GetCards()
+	require.Len(t, cards, 3)
+	require.Equal(t, "/image-40", cards[0].GetHeader().GetImageMessage().GetDirectPath())
+	require.Nil(t, cards[1].GetHeader().GetImageMessage())
+	require.False(t, cards[1].GetHeader().GetHasMediaAttachment())
+	require.Equal(t, "/image-80", cards[2].GetHeader().GetImageMessage().GetDirectPath())
 }

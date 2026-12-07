@@ -25,12 +25,13 @@ func TestInteractiveRoute(t *testing.T) {
 	app := fiber.New()
 	s := &interactiveSendStub{}
 	InitRestSend(app, s)
-	req := httptest.NewRequest("POST", "/send/interactive", strings.NewReader(`{"phone":"15551234567","body":"Choose","buttons":[{"name":"quick_reply","params":{"display_text":"Yes","id":"yes"}}]}`))
+	req := httptest.NewRequest("POST", "/send/interactive", strings.NewReader(`{"phone":"15551234567","body":"Choose","image_base64":"aW1hZ2U=","buttons":[{"name":"quick_reply","params":{"display_text":"Yes","id":"yes"}}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, 200, resp.StatusCode)
 	require.Equal(t, "Choose", s.request.Body)
+	require.Equal(t, "aW1hZ2U=", s.request.ImageBase64)
 	require.Equal(t, "quick_reply", s.request.Buttons[0].Name)
 }
